@@ -4,6 +4,7 @@ import '../../core/mitra_theme.dart';
 
 import '../../core/api_client.dart';
 import '../../core/session_manager.dart';
+import '../../core/mobile_notification_service.dart';
 import '../../widgets/mitra_bottom_navigator.dart';
 import '../../widgets/gambar_wisata.dart';
 import 'pengajuan_mitra_screens.dart';
@@ -23,6 +24,7 @@ class _WisataSayaMitraScreenState extends State<WisataSayaMitraScreen> {
   List<Map<String, dynamic>> _wisata = const [];
   bool _loadingWisata = true;
   String? _wisataError;
+  List<Map<String, dynamic>> _notifications = const [];
 
   @override
   void initState() {
@@ -219,7 +221,28 @@ class _WisataSayaMitraScreenState extends State<WisataSayaMitraScreen> {
     if (updated == true) await _loadWisata();
   }
 
-  void _showNotificationSheet() {
+  Future<void> _showNotificationSheet() async {
+    try {
+      final rows = await MitraApi.notifications();
+      if (rows.isNotEmpty) {
+        final latest = rows.first;
+        await MobileNotificationService.showLatestIfNew(
+          role: 'mitra',
+          id: (latest['id_notifikasi_mitra'] as num).toInt(),
+          title: latest['judul']?.toString() ?? 'Notifikasi baru',
+          body: latest['isi']?.toString() ?? '',
+        );
+      }
+      if (!mounted) return;
+      setState(() => _notifications = rows);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Notifikasi gagal dimuat: $error')),
+        );
+      }
+      return;
+    }
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -251,29 +274,44 @@ class _WisataSayaMitraScreenState extends State<WisataSayaMitraScreen> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                _notificationTile(
-                  title: 'Verifikasi Berkas Coban Rondo',
-                  subtitle:
-                      'Tim kurator sedang menguji SOP pemandu dan sertifikat P3K.',
-                  time: '18 jam tersisa',
-                  color: MitraPalette.primary,
-                  icon: Icons.hourglass_top_rounded,
-                ),
-                const SizedBox(height: 8),
-                _notificationTile(
-                  title: 'Perhatian: Polis Asuransi Kedaluwarsa',
-                  subtitle:
-                      'Mohon perbarui dokumen asuransi Paket Outbound Malang.',
-                  time: 'Kemarin',
-                  color: const Color(0xFFDC2626),
-                  icon: Icons.warning_amber_rounded,
-                ),
+                if (_notifications.isEmpty)
+                  Text('Belum ada notifikasi.', style: GoogleFonts.manrope(color: MitraPalette.muted))
+                else
+                  for (final item in _notifications.take(10)) ...[
+                    InkWell(
+                      onTap: () async {
+                        if (item['status_baca'] != true) {
+                          final id = (item['id_notifikasi_mitra'] as num).toInt();
+                          await MitraApi.markNotificationRead(id);
+                          if (mounted) setState(() => item['status_baca'] = true);
+                        }
+                      },
+                      child: _notificationTile(
+                        title: item['judul']?.toString() ?? 'Notifikasi',
+                        subtitle: item['isi']?.toString() ?? '',
+                        time: _notificationTime(item['dibuat_pada']?.toString()),
+                        color: item['status_baca'] == true ? MitraPalette.muted : MitraPalette.primary,
+                        icon: Icons.notifications_outlined,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
               ],
             ),
           ),
         );
       },
     );
+  }
+
+  String _notificationTime(String? raw) {
+    final date = DateTime.tryParse(raw ?? '')?.toLocal();
+    if (date == null) return '';
+    final elapsed = DateTime.now().difference(date);
+    if (elapsed.inMinutes < 1) return 'Baru saja';
+    if (elapsed.inHours < 1) return '${elapsed.inMinutes} menit lalu';
+    if (elapsed.inDays < 1) return '${elapsed.inHours} jam lalu';
+    return '${elapsed.inDays} hari lalu';
   }
 
   Widget _notificationTile({

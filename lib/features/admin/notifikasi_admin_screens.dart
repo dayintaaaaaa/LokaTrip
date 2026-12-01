@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../core/api_client.dart';
 import '../../core/desktop_notification_service.dart';
+import '../../core/mobile_notification_service.dart';
 import 'dashboard_admin_screens.dart';
 import 'laporan_admin_screens.dart';
 import 'mitra_admin_screens.dart';
@@ -21,7 +23,7 @@ class NotifikasiAdminScreens extends StatefulWidget {
 }
 
 class _NotifikasiAdminScreensState extends State<NotifikasiAdminScreens> {
-  final _items = _notifications();
+  List<_Notification> _items = [];
   var _category = 'Semua';
   var _desktopAllowed = false;
   var _busy = true;
@@ -35,7 +37,78 @@ class _NotifikasiAdminScreensState extends State<NotifikasiAdminScreens> {
   @override
   void initState() {
     super.initState();
+    _loadNotifications();
     _loadPreference();
+  }
+
+  Future<void> _loadNotifications() async {
+    try {
+      final rows = await UserApi.adminNotifications();
+      if (rows.isNotEmpty) {
+        final latest = rows.first;
+        await MobileNotificationService.showLatestIfNew(
+          role: 'admin',
+          id: (latest['id_notifikasi_admin'] as num).toInt(),
+          title: latest['judul']?.toString() ?? 'Notifikasi baru',
+          body: latest['isi']?.toString() ?? '',
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _items = rows.map((row) {
+          final category = switch (row['kategori']?.toString()) {
+            'dokumen' || 'perizinan' => 'Perizinan',
+            'mitra' => 'Mitra',
+            _ => 'Sistem',
+          };
+          final color = category == 'Sistem' ? const Color(0xFF065F46) : _blue;
+          final created = DateTime.tryParse(row['dibuat_pada']?.toString() ?? '')?.toLocal();
+          return _Notification(
+            id: (row['id_notifikasi_admin'] as num).toInt(),
+            category: category,
+            title: row['judul']?.toString() ?? 'Notifikasi',
+            time: created == null ? '' : _relativeTime(created),
+            body: row['isi']?.toString() ?? '',
+            footer: 'Pembaruan LokaTrip',
+            actionMessage: 'Notifikasi ditandai sudah dibaca.',
+            icon: category == 'Sistem' ? Icons.payments_outlined : Icons.notifications_outlined,
+            iconColor: color,
+            iconBackground: color.withValues(alpha: .12),
+            read: row['status_baca'] == true,
+          );
+        }).toList();
+      });
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    }
+  }
+
+  String _relativeTime(DateTime date) {
+    final elapsed = DateTime.now().difference(date);
+    if (elapsed.inMinutes < 1) return 'Baru saja';
+    if (elapsed.inHours < 1) return '${elapsed.inMinutes} mnt lalu';
+    if (elapsed.inDays < 1) return '${elapsed.inHours} jam lalu';
+    if (elapsed.inDays < 7) return '${elapsed.inDays} hari lalu';
+    return '${date.day}/${date.month}/${date.year}';
+  }
+
+  Future<void> _markAllRead() async {
+    try {
+      await UserApi.markAllAdminNotificationsRead();
+      if (mounted) setState(() { for (final item in _items) { item.read = true; } });
+    } catch (error) {
+      if (mounted) _message('Notifikasi belum bisa diperbarui: $error');
+    }
+  }
+
+  Future<void> _markRead(_Notification item) async {
+    if (item.read) return;
+    try {
+      await UserApi.markAdminNotificationRead(item.id);
+      if (mounted) setState(() => item.read = true);
+    } catch (error) {
+      if (mounted) _message('Notifikasi belum bisa diperbarui: $error');
+    }
   }
 
   Future<void> _loadPreference() async {
@@ -237,11 +310,7 @@ class _NotifikasiAdminScreensState extends State<NotifikasiAdminScreens> {
       OutlinedButton.icon(
         onPressed: _unread == 0
             ? null
-            : () => setState(() {
-                for (final item in _items) {
-                  item.read = true;
-                }
-              }),
+            : _markAllRead,
         icon: const Icon(Icons.done_all, size: 17),
         label: const Text('Tandai dibaca'),
       ),
@@ -299,7 +368,10 @@ class _NotifikasiAdminScreensState extends State<NotifikasiAdminScreens> {
         color: item.read ? const Color(0xFFEEF2FF) : Colors.white,
         borderRadius: BorderRadius.circular(18),
       ),
-      child: Row(
+      child: InkWell(
+        onTap: () => _markRead(item),
+        borderRadius: BorderRadius.circular(18),
+        child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           CircleAvatar(
@@ -352,8 +424,8 @@ class _NotifikasiAdminScreensState extends State<NotifikasiAdminScreens> {
                     ),
                     if (item.action != null)
                       TextButton(
-                        onPressed: () {
-                          setState(() => item.read = true);
+                        onPressed: () async {
+                          await _markRead(item);
                           if (item.title == 'Pengajuan Mitra Baru') {
                             _openAdmin(1);
                           } else {
@@ -373,6 +445,7 @@ class _NotifikasiAdminScreensState extends State<NotifikasiAdminScreens> {
             style: GoogleFonts.manrope(fontSize: 11, color: _muted),
           ),
         ],
+        ),
       ),
     );
   }
@@ -473,6 +546,7 @@ class _NotifikasiAdminScreensState extends State<NotifikasiAdminScreens> {
 }
 
 class _Notification {
+  final int id;
   final String category;
   final String title;
   final String time;
@@ -486,6 +560,7 @@ class _Notification {
   bool read;
 
   _Notification({
+    required this.id,
     required this.category,
     required this.title,
     required this.time,
@@ -499,61 +574,3 @@ class _Notification {
     this.action,
   });
 }
-
-List<_Notification> _notifications() => [
-  _Notification(
-    category: 'Mitra',
-    title: 'Pengajuan Mitra Baru',
-    time: '5 mnt lalu',
-    body:
-        'CV Pesona Nusantara mengajukan pendaftaran sebagai mitra pengelola wisata baru.',
-    footer: 'SLA: 23 jam tersisa',
-    action: 'Tinjau Pengajuan',
-    actionMessage: 'Membuka pengajuan mitra.',
-    icon: Icons.apartment,
-    iconColor: _blue,
-    iconBackground: const Color(0xFFDBEAFE),
-    read: false,
-  ),
-  _Notification(
-    category: 'Perizinan',
-    title: 'Izin Akan Berakhir',
-    time: '2 jam lalu',
-    body:
-        'Izin operasional Gunung Bromo Adventure akan berakhir dalam 14 hari kerja.',
-    footer: 'Batas: 28 Okt 2026',
-    action: 'Kirim Pengingat',
-    actionMessage: 'Pengingat izin sedang disiapkan.',
-    icon: Icons.hourglass_bottom,
-    iconColor: const Color(0xFF0369A1),
-    iconBackground: const Color(0xFFBAE6FD),
-    read: false,
-  ),
-  _Notification(
-    category: 'Mitra',
-    title: 'Dokumen Perlu Diperiksa',
-    time: 'Kemarin, 16:40',
-    body:
-        'Dokumen legalitas PT Jelajah Indonesia membutuhkan pemeriksaan ulang kelengkapan berkas TDUP.',
-    footer: 'PIC: Maya Indrawati',
-    action: 'Buka Berkas',
-    actionMessage: 'Berkas mitra siap ditinjau.',
-    icon: Icons.assignment_outlined,
-    iconColor: _blue,
-    iconBackground: const Color(0xFFDBEAFE),
-    read: true,
-  ),
-  _Notification(
-    category: 'Sistem',
-    title: 'Sinkronisasi Data OSS Berhasil',
-    time: '2 hari lalu',
-    body:
-        'Sistem otomatis memperbarui 12 status izin usaha terintegrasi dengan portal Kemeninvest/OSS Nasional.',
-    footer: 'Status Sinkron: 100% Valid',
-    actionMessage: 'Sinkronisasi data berhasil.',
-    icon: Icons.monitor_heart_outlined,
-    iconColor: const Color(0xFF065F46),
-    iconBackground: const Color(0xFFA7F3D0),
-    read: true,
-  ),
-];

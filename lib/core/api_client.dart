@@ -240,6 +240,37 @@ class UserApi {
     }
   }
 
+  static Future<List<Map<String, dynamic>>> adminNotifications() async {
+    try {
+      final rows = await _supabase
+          .from('admin_notifikasi')
+          .select('id_notifikasi_admin, judul, isi, kategori, status_baca, dibuat_pada')
+          .order('dibuat_pada', ascending: false)
+          .limit(100);
+      return _rows(rows, 'Data notifikasi admin tidak valid.');
+    } catch (error) {
+      _apiError(error);
+    }
+  }
+
+  static Future<void> markAdminNotificationRead(int id) async {
+    try {
+      await _supabase.from('admin_notifikasi')
+          .update({'status_baca': true}).eq('id_notifikasi_admin', id);
+    } catch (error) {
+      _apiError(error);
+    }
+  }
+
+  static Future<void> markAllAdminNotificationsRead() async {
+    try {
+      await _supabase.from('admin_notifikasi')
+          .update({'status_baca': true}).eq('status_baca', false);
+    } catch (error) {
+      _apiError(error);
+    }
+  }
+
   static Future<Map<String, dynamic>> points(String token) async {
     try {
       final profile = await _supabase
@@ -408,6 +439,37 @@ class MitraApi {
       );
     }
     return token;
+  }
+
+  static Future<List<Map<String, dynamic>>> notifications() async {
+    try {
+      final rows = await _supabase
+          .from('mitra_notifikasi')
+          .select('id_notifikasi_mitra, judul, isi, kategori, status_baca, dibuat_pada')
+          .order('dibuat_pada', ascending: false)
+          .limit(100);
+      return _rows(rows, 'Data notifikasi mitra tidak valid.');
+    } catch (error) {
+      _apiError(error);
+    }
+  }
+
+  static Future<void> markNotificationRead(int id) async {
+    try {
+      await _supabase.from('mitra_notifikasi')
+          .update({'status_baca': true}).eq('id_notifikasi_mitra', id);
+    } catch (error) {
+      _apiError(error);
+    }
+  }
+
+  static Future<void> markAllNotificationsRead() async {
+    try {
+      await _supabase.from('mitra_notifikasi')
+          .update({'status_baca': true}).eq('status_baca', false);
+    } catch (error) {
+      _apiError(error);
+    }
   }
 
   static Future<Map<String, dynamic>> login({

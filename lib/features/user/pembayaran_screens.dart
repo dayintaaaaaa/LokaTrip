@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -7,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/app_color.dart';
 import '../../core/format_rupiah.dart';
 import '../../core/format_waktu.dart';
+import '../../core/mobile_notification_service.dart';
 import '../../models/data_checkout.dart';
 import '../../widgets/qr_palsu.dart';
 import 'bukti_transaksi_screens.dart';
@@ -199,6 +201,16 @@ class _MenungguMidtransScreensState extends State<MenungguMidtransScreens>
       }
       if (status == 'aktif') {
         _poller?.cancel();
+        try {
+          await MobileNotificationService.show(
+            id: widget.orderId.hashCode & 0x7fffffff,
+            title: 'Pembayaran berhasil',
+            body: 'Pesanan ${widget.orderId} berhasil dibayar. E-tiketmu sudah tersedia.',
+          );
+        } catch (error) {
+          debugPrint('LokaTrip payment notification failed: $error');
+        }
+        if (!mounted) return;
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(

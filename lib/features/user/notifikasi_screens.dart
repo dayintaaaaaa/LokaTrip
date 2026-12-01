@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../core/api_client.dart';
 import '../../core/app_color.dart';
 import '../../core/session_manager.dart';
+import '../../core/mobile_notification_service.dart';
 import '../../widgets/bottom_navigator.dart';
 
 class _Notif {
@@ -104,6 +105,15 @@ class _NotifikasiScreensState extends State<NotifikasiScreens> {
         throw StateError('Silakan masuk untuk melihat notifikasi.');
       }
       final rows = await UserApi.notifications(token);
+      if (rows.isNotEmpty) {
+        final latest = rows.first;
+        await MobileNotificationService.showLatestIfNew(
+          role: 'user',
+          id: (latest['id_notifikasi'] as num).toInt(),
+          title: latest['judul']?.toString() ?? 'Notifikasi baru',
+          body: latest['isi']?.toString() ?? '',
+        );
+      }
       if (!mounted) return;
       setState(() {
         _daftar = rows.map(_Notif.fromMap).toList();
